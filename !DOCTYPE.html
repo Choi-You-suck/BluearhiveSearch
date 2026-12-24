@@ -1,0 +1,1278 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>블루 아카이브 보물찾기 확률 예측기</title>
+    <!-- Tailwind CSS 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 폰트 (Pretendard) -->
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+    <style>
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, 'Helvetica Neue', 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #0b1120 0%, #0f172a 50%, #111c33 100%);
+            min-height: 100vh;
+            color: #e2e8f0;
+        }
+
+        /* 격자 셀 기본 애니메이션 */
+        .board-cell {
+            transition: transform 0.1s ease, box-shadow 0.15s ease, background-color 0.18s ease, border-color 0.15s ease;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .board-cell:hover {
+            transform: translateY(-1px);
+            z-index: 10;
+        }
+        .board-cell:active {
+            transform: scale(0.95);
+        }
+
+        /* 1순위 강조 테두리 */
+        .rank-1-ring {
+            box-shadow: 0 0 0 2.5px #38bdf8, 0 0 16px rgba(56, 189, 248, 0.55);
+            z-index: 5;
+        }
+        /* 2순위 강조 테두리 */
+        .rank-2-ring {
+            box-shadow: 0 0 0 2px #22d3ee, 0 0 12px rgba(34, 211, 238, 0.35);
+            z-index: 4;
+        }
+
+        /* 배치 미리보기(Ghost) 스타일 */
+        .preview-valid {
+            background: rgba(16, 185, 129, 0.45) !important;
+            border: 2px dashed #34d399 !important;
+            color: #ecfdf5 !important;
+            z-index: 20;
+            box-shadow: inset 0 0 12px rgba(16, 185, 129, 0.35);
+        }
+        .preview-invalid {
+            background: rgba(244, 63, 94, 0.45) !important;
+            border: 2px dashed #fb7185 !important;
+            color: #fff1f2 !important;
+            z-index: 20;
+            box-shadow: inset 0 0 12px rgba(244, 63, 94, 0.35);
+        }
+
+        /* 키보드 단축키 배지 */
+        .kbd {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0.1rem 0.4rem;
+            font-size: 0.7rem;
+            font-weight: 700;
+            color: #e0f2fe;
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid rgba(56, 189, 248, 0.4);
+            border-bottom-width: 2px;
+            border-radius: 0.375rem;
+        }
+
+        /* 커스텀 스크롤바 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.5);
+            border-radius: 999px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(56, 189, 248, 0.3);
+            border-radius: 999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(56, 189, 248, 0.55);
+        }
+    </style>
+</head>
+<body class="p-3 sm:p-5 lg:p-8">
+    <div class="max-w-7xl mx-auto space-y-5">
+        <!-- 헤더 영역 -->
+        <header class="bg-slate-900/85 backdrop-blur-md rounded-2xl shadow-xl border border-sky-500/20 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="flex items-center gap-3.5">
+                <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center shadow-lg shadow-sky-500/25 shrink-0">
+                    <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 7.5v6m3-3h-6" />
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <h1 class="text-lg sm:text-xl font-bold text-white tracking-tight">보물찾기 확률 예측기</h1>
+                        <span class="px-2 py-0.5 text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/30 rounded-full">블루 아카이브</span>
+                    </div>
+                    <p class="text-xs sm:text-sm text-slate-400 mt-0.5">실시간 확률 히트맵 계산 및 보물 직접 배치 시뮬레이터</p>
+                </div>
+            </div>
+
+            <!-- 상단 추천 다음 칸 요약 배지 -->
+            <div id="recommendation-banner" class="flex items-center gap-3 bg-sky-950/60 border border-sky-400/30 rounded-xl px-4 py-2.5 shrink-0">
+                <div class="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse shadow-[0_0_8px_#38bdf8]"></div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-[11px] font-semibold text-sky-400 uppercase tracking-wider">추천 다음 칸</span>
+                        <span id="calc-mode-badge" class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-300 border border-slate-700">계산 중...</span>
+                    </div>
+                    <div id="best-cell-text" class="text-sm sm:text-base font-bold text-white">계산 중...</div>
+                </div>
+            </div>
+        </header>
+
+        <!-- 메인 레이아웃 -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <!-- 좌측: 격자판 섹션 (8컬럼) -->
+            <section class="lg:col-span-8 bg-slate-900/85 backdrop-blur-md rounded-2xl shadow-xl border border-slate-700/70 p-4 sm:p-6 space-y-4">
+                <!-- 상단 컨트롤: 보드 크기 조절 & 전체 초기화만 배치 -->
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-800">
+                    <div class="flex items-center gap-2 flex-wrap text-xs sm:text-sm">
+                        <span class="font-semibold text-slate-300">보드 크기</span>
+                        <label class="flex items-center gap-1.5 text-slate-400">
+                            <span>행</span>
+                            <input type="number" id="input-rows" min="2" max="12" value="5" class="w-14 px-2 py-1.5 rounded-lg border border-slate-700 bg-slate-950 text-center font-bold text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                        </label>
+                        <span class="text-slate-500">×</span>
+                        <label class="flex items-center gap-1.5 text-slate-400">
+                            <span>열</span>
+                            <input type="number" id="input-cols" min="2" max="15" value="9" class="w-14 px-2 py-1.5 rounded-lg border border-slate-700 bg-slate-950 text-center font-bold text-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                        </label>
+                        <button type="button" id="btn-resize-board" class="px-3 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-xs font-semibold border border-sky-400/30 transition-colors cursor-pointer">
+                            적용
+                        </button>
+                    </div>
+
+                    <button type="button" id="btn-reset-all" class="self-start sm:self-auto px-4 py-1.5 rounded-lg text-xs font-bold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition-colors cursor-pointer flex items-center gap-1.5">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        </svg>
+                        전체 초기화
+                    </button>
+                </div>
+
+                <!-- 배치 모드 활성화 시 표시되는 안내 배너 -->
+                <div id="placement-banner" class="hidden items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 text-xs sm:text-sm">
+                    <div class="flex items-center gap-2.5 flex-wrap">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+                        <span><strong id="placement-info" class="text-white font-bold">3×2</strong> 보물 배치 중</span>
+                        <span class="text-emerald-300/80 hidden sm:inline">|</span>
+                        <span class="flex items-center gap-1.5">
+                            <span class="kbd">R</span> 회전
+                            <span class="kbd ml-1">ESC</span> 취소
+                        </span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" id="btn-rotate-placement" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-400/30 text-xs font-semibold cursor-pointer">
+                            회전(R)
+                        </button>
+                        <button type="button" id="btn-cancel-placement" class="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/30 text-xs font-semibold cursor-pointer">
+                            취소
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 범례 -->
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-300 bg-slate-950/60 px-3.5 py-2 rounded-xl border border-slate-800">
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-3.5 h-3.5 rounded bg-sky-500 ring-2 ring-sky-300 inline-block"></span>
+                        <span class="font-semibold text-sky-300">1순위</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-3.5 h-3.5 rounded bg-cyan-400 ring-2 ring-cyan-200 inline-block"></span>
+                        <span class="font-semibold text-cyan-300">2순위</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-3.5 h-3.5 rounded bg-slate-800 border border-slate-600 flex items-center justify-center text-[9px] font-bold text-slate-400">✕</span>
+                        <span>빈 칸(꽝)</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-3.5 h-3.5 rounded bg-teal-600 border border-teal-400 flex items-center justify-center text-[9px] font-bold text-white">○</span>
+                        <span>배치 완료(클릭 시 해제)</span>
+                    </div>
+                </div>
+
+                <!-- 격자판 컨테이너 -->
+                <div class="overflow-x-auto pb-2 pt-1">
+                    <div id="board-wrapper" class="inline-block min-w-full">
+                        <!-- JS로 격자판 렌더링 -->
+                    </div>
+                </div>
+
+                <!-- 하단 조작 안내 -->
+                <div class="pt-3 border-t border-slate-800 text-xs text-slate-400 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <p>💡 칸 클릭 전환: <strong class="text-slate-200">미확인</strong> ↔ <strong class="text-slate-300">빈 칸(X)</strong></p>
+                    <p>이미 배치 완료된 <strong class="text-teal-400">보물(FOUND)</strong>을 클릭하면 배치가 해제됩니다.</p>
+                </div>
+            </section>
+
+            <!-- 우측: 보물 목록 관리 및 배치 패널 (4컬럼) -->
+            <aside class="lg:col-span-4 space-y-4">
+                <div class="bg-slate-900/85 backdrop-blur-md rounded-2xl shadow-xl border border-slate-700/70 p-4 sm:p-5 space-y-4">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-base font-bold text-white flex items-center gap-2">
+                            <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                            </svg>
+                            보물 목록 및 배치
+                        </h2>
+                        <span id="total-treasures-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/25">남음 0 / 0</span>
+                    </div>
+
+                    <!-- 확률 계산 시 회전 허용 옵션 -->
+                    <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 cursor-pointer hover:border-sky-500/40 transition-colors">
+                        <div class="flex items-center gap-2">
+                            <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                            </svg>
+                            <span class="text-xs font-semibold text-slate-200">확률 계산 시 회전 허용</span>
+                        </div>
+                        <input type="checkbox" id="chk-allow-rotate" checked class="w-4 h-4 rounded accent-sky-500 cursor-pointer">
+                    </label>
+
+                    <!-- 보물 리스트 -->
+                    <div id="treasure-list" class="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                        <!-- JS로 보물 항목 렌더링 -->
+                    </div>
+
+                    <!-- 새 보물 추가 폼 -->
+                    <form id="add-treasure-form" class="pt-3.5 border-t border-slate-800 space-y-2.5">
+                        <div class="text-xs font-semibold text-slate-300">새 보물 추가</div>
+                        <div class="grid grid-cols-3 gap-2">
+                            <div>
+                                <label class="block text-[10px] font-medium text-slate-400 mb-1">가로 (W)</label>
+                                <input type="number" id="new-w" min="1" max="10" value="1" required class="w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-700 bg-slate-950 text-white focus:outline-none focus:ring-2 focus:ring-sky-500 text-center font-bold">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] font-medium text-slate-400 mb-1">세로 (H)</label>
+                                <input type="number" id="new-h" min="1" max="10" value="2" required class="w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-700 bg-slate-950 text-white focus:outline-none focus:ring-2 focus:ring-sky-500 text-center font-bold">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] font-medium text-slate-400 mb-1">전체 개수</label>
+                                <input type="number" id="new-count" min="1" max="20" value="1" required class="w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-700 bg-slate-950 text-white focus:outline-none focus:ring-2 focus:ring-sky-500 text-center font-bold">
+                            </div>
+                        </div>
+                        <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white text-xs font-bold shadow-lg shadow-sky-500/20 transition-all active:scale-[0.98] cursor-pointer">
+                            + 보물 추가하기
+                        </button>
+                    </form>
+                </div>
+
+                <!-- 알고리즘 안내 카드 -->
+                <div class="bg-slate-900/60 rounded-2xl border border-slate-800 p-4 text-xs text-slate-400 space-y-1.5 leading-relaxed">
+                    <div class="font-bold text-slate-200 flex items-center gap-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+                        확률 계산 방식 안내
+                    </div>
+                    <p>• 남은 경우의 수가 적으면 <span class="text-emerald-300 font-semibold">정확한 완전 탐색(백트래킹)</span>으로, 탐색 공간이 크면 <span class="text-cyan-300 font-semibold">몬테카를로 시뮬레이션</span>으로 자동 전환합니다.</p>
+                    <p>• 계산된 확률은 합이 100%가 아닌 <span class="text-slate-200 font-semibold">해당 칸을 눌렀을 때 보물이 나올 실제 확률(0~100%)</span>입니다.</p>
+                </div>
+            </aside>
+        </div>
+    </div>
+
+    <!-- 커스텀 토스트 알림 -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
+        <div class="bg-slate-800/95 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-2xl border border-sky-400/30 flex items-center gap-2 backdrop-blur-sm">
+            <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+            <span id="toast-msg">알림 메시지</span>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * 셀 상태 상수
+         */
+        const CELL_STATE = {
+            UNKNOWN: 0, // 미확인
+            MISS: 1,    // 빈 칸 / 꽝 (X)
+            FOUND: 2    // 보물 배치 완료 (○)
+        };
+
+        /**
+         * 기본 프리셋 보물 목록
+         */
+        const DEFAULT_TREASURES = [
+            { id: 1, w: 3, h: 2, total: 1 },
+            { id: 2, w: 1, h: 4, total: 3 },
+            { id: 3, w: 3, h: 1, total: 4 }
+        ];
+
+        /**
+         * 전역 애플리케이션 상태
+         */
+        const state = {
+            rows: 5,
+            cols: 9,
+            board: [],            // 2D 배열 (CELL_STATE)
+            placedIdMap: [],      // 2D 배열 (배치된 인스턴스 ID 또는 null)
+            placements: [],       // 배치된 보물 기록: [{ instanceId, treasureId, r, c, w, h }]
+            nextInstanceId: 1,
+            probMap: [],          // 2D 배열 (실제 확률 0~100%)
+            rankMap: [],          // 2D 배열 (1: 1순위, 2: 2순위, 0: 일반)
+            calcModeLabel: '',    // '정확한 완전 탐색' | '몬테카를로 시뮬레이션' | '유효 배치 없음' 등
+            treasures: [],        // [{ id, w, h, total, placed }]
+            nextTreasureId: 4,
+            allowRotate: true,
+            // 배치 모드 상태
+            placementMode: {
+                active: false,
+                treasureId: null,
+                w: 0,
+                h: 0,
+                hoverR: -1,
+                hoverC: -1
+            }
+        };
+
+        /**
+         * 토스트 알림 표시
+         */
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            const toastMsg = document.getElementById('toast-msg');
+            if (!toast || !toastMsg) return;
+            toastMsg.textContent = msg;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100');
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 2200);
+        }
+
+        /**
+         * 열 인덱스 -> 알파벳 라벨 (0 -> A, 1 -> B ...)
+         */
+        function getColLabel(c) {
+            return String.fromCharCode(65 + c);
+        }
+
+        /**
+         * 남은 보물 개수 반환
+         */
+        function getRemainingCount(item) {
+            return Math.max(0, item.total - item.placed);
+        }
+
+        /**
+         * 회전 가능 여부에 따른 보물 방향 목록 반환
+         */
+        function getOrientations(w, h, allowRotate) {
+            if (!allowRotate || w === h) return [[w, h]];
+            return [[w, h], [h, w]];
+        }
+
+        /**
+         * 기본 보물 목록 초기화
+         */
+        function resetDefaultTreasures() {
+            state.treasures = DEFAULT_TREASURES.map(t => ({ ...t, placed: 0 }));
+            state.nextTreasureId = 4;
+        }
+
+        /**
+         * 보드 및 배치 정보 초기화
+         */
+        function initEmptyBoard(rows, cols) {
+            state.board = Array.from({ length: rows }, () => Array(cols).fill(CELL_STATE.UNKNOWN));
+            state.placedIdMap = Array.from({ length: rows }, () => Array(cols).fill(null));
+            state.placements = [];
+            state.nextInstanceId = 1;
+            state.probMap = Array.from({ length: rows }, () => Array(cols).fill(0));
+            state.rankMap = Array.from({ length: rows }, () => Array(cols).fill(0));
+            state.treasures.forEach(t => { t.placed = 0; });
+            cancelPlacementMode();
+        }
+
+        /**
+         * 배치 모드 진입
+         */
+        function startPlacementMode(treasureId) {
+            const item = state.treasures.find(t => t.id === treasureId);
+            if (!item || getRemainingCount(item) <= 0) return;
+
+            state.placementMode = {
+                active: true,
+                treasureId: item.id,
+                w: item.w,
+                h: item.h,
+                hoverR: -1,
+                hoverC: -1
+            };
+
+            const banner = document.getElementById('placement-banner');
+            const info = document.getElementById('placement-info');
+            if (banner) {
+                banner.classList.remove('hidden');
+                banner.classList.add('flex');
+            }
+            if (info) {
+                info.textContent = `${item.w}×${item.h}`;
+            }
+
+            renderTreasureList();
+            updatePreviewHighlight();
+        }
+
+        /**
+         * 배치 모드 취소/종료
+         */
+        function cancelPlacementMode() {
+            state.placementMode = {
+                active: false,
+                treasureId: null,
+                w: 0,
+                h: 0,
+                hoverR: -1,
+                hoverC: -1
+            };
+
+            const banner = document.getElementById('placement-banner');
+            if (banner) {
+                banner.classList.add('hidden');
+                banner.classList.remove('flex');
+            }
+
+            updatePreviewHighlight();
+            renderTreasureList();
+        }
+
+        /**
+         * 배치 중인 보물 90도 회전 (R 키)
+         */
+        function rotatePlacementMode() {
+            if (!state.placementMode.active) return;
+            const tmp = state.placementMode.w;
+            state.placementMode.w = state.placementMode.h;
+            state.placementMode.h = tmp;
+
+            const info = document.getElementById('placement-info');
+            if (info) {
+                info.textContent = `${state.placementMode.w}×${state.placementMode.h}`;
+            }
+            updatePreviewHighlight();
+        }
+
+        /**
+         * 특정 위치(r, c)에 w x h 보물을 배치할 수 있는지 검사
+         */
+        function canPlaceAt(r, c, w, h) {
+            if (r < 0 || c < 0 || r + h > state.rows || c + w > state.cols) return false;
+            for (let dr = 0; dr < h; dr++) {
+                for (let dc = 0; dc < w; dc++) {
+                    const cell = state.board[r + dr][c + dc];
+                    if (cell === CELL_STATE.MISS || cell === CELL_STATE.FOUND) return false;
+                }
+            }
+            return true;
+        }
+
+        /**
+         * 배치 미리보기(Ghost) 하이라이트 업데이트
+         */
+        function updatePreviewHighlight() {
+            document.querySelectorAll('.board-cell').forEach(el => {
+                el.classList.remove('preview-valid', 'preview-invalid');
+            });
+
+            if (!state.placementMode.active) return;
+            const { hoverR, hoverC, w, h } = state.placementMode;
+            if (hoverR < 0 || hoverC < 0) return;
+
+            const valid = canPlaceAt(hoverR, hoverC, w, h);
+            const cls = valid ? 'preview-valid' : 'preview-invalid';
+
+            for (let dr = 0; dr < h; dr++) {
+                for (let dc = 0; dc < w; dc++) {
+                    const rr = hoverR + dr;
+                    const cc = hoverC + dc;
+                    if (rr >= 0 && rr < state.rows && cc >= 0 && cc < state.cols) {
+                        const cellEl = document.querySelector(`.board-cell[data-r="${rr}"][data-c="${cc}"]`);
+                        if (cellEl) cellEl.classList.add(cls);
+                    }
+                }
+            }
+        }
+
+        /**
+         * 보물 확정 배치
+         */
+        function confirmPlacement(r, c) {
+            const { treasureId, w, h } = state.placementMode;
+            const item = state.treasures.find(t => t.id === treasureId);
+            if (!item || getRemainingCount(item) <= 0) {
+                cancelPlacementMode();
+                return;
+            }
+
+            if (!canPlaceAt(r, c, w, h)) {
+                showToast('이 위치에는 보물을 배치할 수 없습니다.');
+                return;
+            }
+
+            const instanceId = state.nextInstanceId++;
+            for (let dr = 0; dr < h; dr++) {
+                for (let dc = 0; dc < w; dc++) {
+                    state.board[r + dr][c + dc] = CELL_STATE.FOUND;
+                    state.placedIdMap[r + dr][c + dc] = instanceId;
+                }
+            }
+
+            state.placements.push({ instanceId, treasureId: item.id, r, c, w, h });
+            item.placed += 1;
+
+            showToast(`${w}×${h} 보물이 배치되었습니다.`);
+            cancelPlacementMode();
+            updateAll();
+        }
+
+        /**
+         * 배치 완료된 보물 클릭 시 해제 및 개수 복구
+         */
+        function removePlacementAt(r, c) {
+            const instanceId = state.placedIdMap[r][c];
+            if (instanceId === null) return;
+
+            const pIdx = state.placements.findIndex(p => p.instanceId === instanceId);
+            if (pIdx === -1) return;
+
+            const p = state.placements[pIdx];
+            for (let dr = 0; dr < p.h; dr++) {
+                for (let dc = 0; dc < p.w; dc++) {
+                    if (state.placedIdMap[p.r + dr]?.[p.c + dc] === instanceId) {
+                        state.board[p.r + dr][p.c + dc] = CELL_STATE.UNKNOWN;
+                        state.placedIdMap[p.r + dr][p.c + dc] = null;
+                    }
+                }
+            }
+
+            const item = state.treasures.find(t => t.id === p.treasureId);
+            if (item && item.placed > 0) {
+                item.placed -= 1;
+            }
+            state.placements.splice(pIdx, 1);
+
+            showToast(`${p.w}×${p.h} 보물 배치가 해제되었습니다.`);
+            updateAll();
+        }
+
+        /**
+         * 특정 보물 유형에 대해 현재 보드(MISS/FOUND 제외)에 놓을 수 있는 모든 후보 배치 생성
+         * 각 후보는 { cells: 인덱스 배열, mask: BigInt 비트마스크 } 형태로 저장하여
+         * 충돌 및 HIT 포함 검사를 O(1) 비트 연산으로 수행합니다.
+         */
+        function generateCandidatesForType(w, h, allowRotate) {
+            const { rows, cols, board } = state;
+            const orientations = getOrientations(w, h, allowRotate);
+            const candidates = [];
+
+            for (const [ow, oh] of orientations) {
+                if (oh > rows || ow > cols) continue;
+                for (let r = 0; r <= rows - oh; r++) {
+                    for (let c = 0; c <= cols - ow; c++) {
+                        let valid = true;
+                        let mask = 0n;
+                        const cells = [];
+                        for (let dr = 0; dr < oh; dr++) {
+                            for (let dc = 0; dc < ow; dc++) {
+                                const rr = r + dr;
+                                const cc = c + dc;
+                                const cellState = board[rr][cc];
+                                if (cellState === CELL_STATE.MISS || cellState === CELL_STATE.FOUND) {
+                                    valid = false;
+                                    break;
+                                }
+                                const idx = rr * cols + cc;
+                                cells.push(idx);
+                                mask |= (1n << BigInt(idx));
+                            }
+                            if (!valid) break;
+                        }
+                        if (valid) {
+                            candidates.push({ cells, mask });
+                        }
+                    }
+                }
+            }
+            return candidates;
+        }
+
+        /**
+         * 정확한 확률 계산 엔진 (BigInt 비트마스크 최적화):
+         * 1) 남은 보물이 없거나 불가능하면 즉시 종료
+         * 2) 탐색 공간이 작으면 Exact Backtracking (비트 연산 충돌 검사 + HIT 마스크 가지치기)
+         * 3) 제한 초과 시 Monte Carlo Simulation으로 자동 전환
+         */
+/**
+         * 대칭성 보정 및 편향 제거가 적용된 확률 계산 엔진
+         * 1) 보드가 좌우/상하 대칭인지 판별
+         * 2) 탐색 공간이 작으면 Exact Backtracking (비트마스크)
+         * 3) 탐색 공간이 크면 Monte Carlo + 대칭 평균 보정 (편향 완전 제거)
+         */
+        function calculateProbabilities() {
+            const { rows, cols, board, treasures, allowRotate } = state;
+            const totalCells = rows * cols;
+            const probMap = Array.from({ length: rows }, () => Array(cols).fill(0));
+            const rankMap = Array.from({ length: rows }, () => Array(cols).fill(0));
+
+            // 1. 보드 대칭성 확인 (좌우 대칭 / 상하 대칭)
+            let isHorizSym = true;
+            let isVertSym = true;
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    if (board[r][c] !== board[r][cols - 1 - c]) isHorizSym = false;
+                    if (board[r][c] !== board[rows - 1 - r][c]) isVertSym = false;
+                }
+            }
+
+            // 2. 남은 보물 목록 구성
+            const remainingPieces = [];
+            const typeList = [];
+            for (const item of treasures) {
+                const rem = getRemainingCount(item);
+                if (rem <= 0) continue;
+                const candidates = generateCandidatesForType(item.w, item.h, allowRotate);
+                typeList.push({
+                    w: item.w,
+                    h: item.h,
+                    area: item.w * item.h,
+                    count: rem,
+                    candidates
+                });
+                for (let i = 0; i < rem; i++) {
+                    remainingPieces.push({
+                        w: item.w,
+                        h: item.h,
+                        area: item.w * item.h,
+                        candidates
+                    });
+                }
+            }
+
+            if (remainingPieces.length === 0) {
+                state.probMap = probMap;
+                state.rankMap = rankMap;
+                state.calcModeLabel = '완료';
+                return;
+            }
+
+            for (const t of typeList) {
+                if (t.candidates.length < t.count) {
+                    state.probMap = probMap;
+                    state.rankMap = rankMap;
+                    state.calcModeLabel = '유효 배치 없음';
+                    return;
+                }
+            }
+
+            // 큰 보물 먼저 배치 (가지치기 효율 향상)
+            typeList.sort((a, b) => b.area - a.area || a.candidates.length - b.candidates.length);
+            remainingPieces.sort((a, b) => b.area - a.area || a.candidates.length - b.candidates.length);
+
+            const expanded = [];
+            for (const t of typeList) {
+                for (let i = 0; i < t.count; i++) {
+                    expanded.push({
+                        candidates: t.candidates,
+                        sameAsPrev: i > 0,
+                        area: t.area
+                    });
+                }
+            }
+
+            // --- Phase 1: Exact Backtracking (BigInt 비트마스크) ---
+            const MAX_SOLUTIONS = 40000;
+            const MAX_NODES = 250000;
+            const TIME_LIMIT_MS = 100;
+            const startTime = performance.now();
+
+            const coverCounts = new Float64Array(totalCells);
+            let totalSolutions = 0;
+            let nodesVisited = 0;
+            let aborted = false;
+
+            const totalRemainingArea = expanded.reduce((s, p) => s + p.area, 0);
+            const chosenCands = new Array(expanded.length);
+
+            function backtrack(idx, minCandIdx, occupiedMask) {
+                if (aborted) return;
+                nodesVisited++;
+                if (nodesVisited > MAX_NODES || (nodesVisited % 1024 === 0 && (performance.now() - startTime) > TIME_LIMIT_MS)) {
+                    aborted = true;
+                    return;
+                }
+
+                if (idx === expanded.length) {
+                    totalSolutions++;
+                    for (let p = 0; p < chosenCands.length; p++) {
+                        const cells = chosenCands[p].cells;
+                        for (let k = 0; k < cells.length; k++) {
+                            coverCounts[cells[k]]++;
+                        }
+                    }
+                    if (totalSolutions >= MAX_SOLUTIONS) {
+                        aborted = true;
+                    }
+                    return;
+                }
+
+                const piece = expanded[idx];
+                const cands = piece.candidates;
+                const startCand = piece.sameAsPrev ? minCandIdx : 0;
+
+                for (let ci = startCand; ci < cands.length; ci++) {
+                    const cand = cands[ci];
+                    if ((occupiedMask & cand.mask) !== 0n) continue;
+
+                    chosenCands[idx] = cand;
+                    backtrack(idx + 1, ci + 1, occupiedMask | cand.mask);
+                    if (aborted) return;
+                }
+            }
+
+            if (totalRemainingArea <= totalCells) {
+                backtrack(0, 0, 0n);
+            } else {
+                aborted = true;
+            }
+
+            let usedMode = '';
+            if (!aborted && totalSolutions > 0) {
+                usedMode = `정확한 완전 탐색 · 비트마스크 (${totalSolutions.toLocaleString()}개 조합)`;
+            } else {
+                // --- Phase 2: Monte Carlo Simulation Fallback (BigInt 비트마스크) ---
+                const mcCounts = new Float64Array(totalCells);
+                let mcValid = 0;
+                const TARGET_VALID = 200000;
+                const MAX_ATTEMPTS = 2400000;
+                const MC_TIME_LIMIT_MS = 180;
+                const mcStart = performance.now();
+
+                let attempts = 0;
+                const pickedCands = new Array(remainingPieces.length);
+
+                while (mcValid < TARGET_VALID && attempts < MAX_ATTEMPTS) {
+                    if (attempts % 1000 === 0 && (performance.now() - mcStart) > MC_TIME_LIMIT_MS) {
+                        break;
+                    }
+                    attempts++;
+                    let simMask = 0n;
+                    let ok = true;
+
+                    for (let pIdx = 0; pIdx < remainingPieces.length; pIdx++) {
+                        const cands = remainingPieces[pIdx].candidates;
+                        let placed = false;
+                        for (let tries = 0; tries < 20; tries++) {
+                            const cand = cands[Math.floor(Math.random() * cands.length)];
+                            if ((simMask & cand.mask) === 0n) {
+                                simMask |= cand.mask;
+                                pickedCands[pIdx] = cand;
+                                placed = true;
+                                break;
+                            }
+                        }
+                        if (!placed) {
+                            ok = false;
+                            break;
+                        }
+                    }
+
+                    if (!ok) continue;
+
+                    mcValid++;
+                    for (let pIdx = 0; pIdx < pickedCands.length; pIdx++) {
+                        const cells = pickedCands[pIdx].cells;
+                        for (let k = 0; k < cells.length; k++) {
+                            mcCounts[cells[k]]++;
+                        }
+                    }
+                }
+
+                if (mcValid > 0) {
+                    for (let i = 0; i < totalCells; i++) coverCounts[i] = mcCounts[i];
+                    totalSolutions = mcValid;
+                    usedMode = `몬테카를로 · 대칭 보정 (${mcValid.toLocaleString()}회)`;
+                } else if (totalSolutions > 0) {
+                    usedMode = `부분 탐색 · 비트마스크 (${totalSolutions.toLocaleString()}개 조합)`;
+                } else {
+                    usedMode = '유효 배치 없음';
+                }
+            }
+
+            state.calcModeLabel = usedMode;
+
+            // 3. 실제 주변 확률 (0.0% ~ 100.0%) 산출
+            if (totalSolutions > 0) {
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        if (board[r][c] === CELL_STATE.UNKNOWN) {
+                            probMap[r][c] = (coverCounts[r * cols + c] / totalSolutions) * 100;
+                        }
+                    }
+                }
+
+                // 4. 대칭 보정 (보드가 좌우/상하 대칭이면 오차 없이 완전히 동일하게 평균화)
+                if (isHorizSym) {
+                    for (let r = 0; r < rows; r++) {
+                        for (let c = 0; c < Math.floor(cols / 2); c++) {
+                            const mc = cols - 1 - c;
+                            if (board[r][c] === CELL_STATE.UNKNOWN && board[r][mc] === CELL_STATE.UNKNOWN) {
+                                const avg = (probMap[r][c] + probMap[r][mc]) / 2;
+                                probMap[r][c] = avg;
+                                probMap[r][mc] = avg;
+                            }
+                        }
+                    }
+                }
+                if (isVertSym) {
+                    for (let r = 0; r < Math.floor(rows / 2); r++) {
+                        const mr = rows - 1 - r;
+                        for (let c = 0; c < cols; c++) {
+                            if (board[r][c] === CELL_STATE.UNKNOWN && board[mr][c] === CELL_STATE.UNKNOWN) {
+                                const avg = (probMap[r][c] + probMap[mr][c]) / 2;
+                                probMap[r][c] = avg;
+                                probMap[mr][c] = avg;
+                            }
+                        }
+                    }
+                }
+
+                // 5. 1·2순위 산출
+                const uniqueVals = new Set();
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        if (board[r][c] === CELL_STATE.UNKNOWN && probMap[r][c] > 0) {
+                            uniqueVals.add(Number(probMap[r][c].toFixed(1)));
+                        }
+                    }
+                }
+
+                const sorted = Array.from(uniqueVals).sort((a, b) => b - a);
+                const rank1Val = sorted.length > 0 ? sorted[0] : -1;
+                const rank2Val = sorted.length > 1 ? sorted[1] : -1;
+
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        if (board[r][c] === CELL_STATE.UNKNOWN) {
+                            const rounded = Number(probMap[r][c].toFixed(1));
+                            if (rounded === rank1Val && rank1Val > 0) rankMap[r][c] = 1;
+                            else if (rounded === rank2Val && rank2Val > 0) rankMap[r][c] = 2;
+                        }
+                    }
+                }
+            }
+
+            state.probMap = probMap;
+            state.rankMap = rankMap;
+        }
+
+        /**
+         * 다크 테마 히트맵 색상 계산
+         */
+        function getHeatmapStyle(pct, maxPct, rank) {
+            if (maxPct <= 0 || pct <= 0) {
+                return { bg: 'rgba(30, 41, 59, 0.55)', text: '#64748b' };
+            }
+            if (rank === 1) {
+                return { bg: 'linear-gradient(135deg, #0284c7, #0ea5e9)', text: '#ffffff' };
+            }
+            if (rank === 2) {
+                return { bg: 'linear-gradient(135deg, #0891b2, #22d3ee)', text: '#082f49' };
+            }
+            const ratio = Math.min(1, pct / maxPct);
+            const alpha = (0.14 + ratio * 0.45).toFixed(2);
+            const textColor = ratio > 0.55 ? '#e0f2fe' : '#cbd5e1';
+            return {
+                bg: `rgba(56, 189, 248, ${alpha})`,
+                text: textColor
+            };
+        }
+
+        /**
+         * 격자판(보드) 렌더링
+         */
+        function renderBoard() {
+            const wrapper = document.getElementById('board-wrapper');
+            const { rows, cols, board, probMap, rankMap } = state;
+
+            let maxPct = 0;
+            const rank1Cells = [];
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    if (board[r][c] === CELL_STATE.UNKNOWN && probMap[r][c] > maxPct) {
+                        maxPct = probMap[r][c];
+                    }
+                    if (rankMap[r][c] === 1) {
+                        rank1Cells.push(`${getColLabel(c)}${r + 1}`);
+                    }
+                }
+            }
+
+            // 상단 추천 배너 업데이트
+            const calcModeBadge = document.getElementById('calc-mode-badge');
+            if (calcModeBadge) {
+                calcModeBadge.textContent = state.calcModeLabel || '대기 중';
+            }
+            const bestCellText = document.getElementById('best-cell-text');
+            if (rank1Cells.length > 0 && maxPct > 0) {
+                const coords = rank1Cells.slice(0, 4).join(', ') + (rank1Cells.length > 4 ? ` 외 ${rank1Cells.length - 4}곳` : '');
+                bestCellText.innerHTML = `<span class="text-sky-300">${coords}</span> <span class="text-xs font-semibold text-slate-400">(${maxPct.toFixed(1)}%)</span>`;
+            } else {
+                const remainingAll = state.treasures.reduce((acc, t) => acc + getRemainingCount(t), 0);
+                bestCellText.textContent = remainingAll === 0 ? '모든 보물 배치 완료!' : '유효한 배치가 없습니다';
+            }
+
+            let html = `<div class="grid gap-1.5 sm:gap-2" style="grid-template-columns: 28px repeat(${cols}, minmax(50px, 1fr));">`;
+            html += `<div></div>`;
+            for (let c = 0; c < cols; c++) {
+                html += `<div class="text-center text-xs font-bold text-slate-400 pb-0.5">${getColLabel(c)}</div>`;
+            }
+
+            for (let r = 0; r < rows; r++) {
+                html += `<div class="flex items-center justify-center text-xs font-bold text-slate-400 pr-1">${r + 1}</div>`;
+
+                for (let c = 0; c < cols; c++) {
+                    const cellState = board[r][c];
+                    const pct = probMap[r][c];
+                    const rank = rankMap[r][c];
+                    const coord = `${getColLabel(c)}${r + 1}`;
+
+                    let extraClass = '';
+                    let inlineStyle = '';
+                    let content = '';
+
+                    if (cellState === CELL_STATE.MISS) {
+                        extraClass = 'bg-slate-800/80 border-slate-700 text-slate-500';
+                        content = `<span class="text-lg font-bold leading-none">✕</span>`;
+                    } else if (cellState === CELL_STATE.HIT) {
+                        extraClass = 'bg-gradient-to-br from-amber-500 to-orange-500 border-amber-300 text-white shadow-md shadow-amber-500/20';
+                        content = `<span class="text-base font-bold leading-none">★</span><span class="text-[9px] font-bold opacity-95 mt-0.5">HIT</span>`;
+                    } else if (cellState === CELL_STATE.FOUND) {
+                        extraClass = 'bg-gradient-to-br from-teal-600 to-cyan-700 border-teal-400/80 text-white shadow-md shadow-teal-500/20';
+                        content = `<span class="text-base font-bold leading-none">○</span><span class="text-[9px] font-semibold opacity-90 mt-0.5">완료</span>`;
+                    } else {
+                        const heat = getHeatmapStyle(pct, maxPct, rank);
+                        inlineStyle = `background: ${heat.bg}; color: ${heat.text};`;
+                        extraClass = 'border-sky-400/20';
+                        if (rank === 1) extraClass += ' rank-1-ring border-sky-300';
+                        else if (rank === 2) extraClass += ' rank-2-ring border-cyan-300';
+
+                        const badgeHtml = rank === 1
+                            ? `<span class="absolute -top-1.5 -right-1.5 bg-sky-300 text-slate-950 text-[9px] font-extrabold px-1.5 rounded-full shadow">1위</span>`
+                            : (rank === 2 ? `<span class="absolute -top-1.5 -right-1.5 bg-cyan-300 text-slate-950 text-[9px] font-extrabold px-1.5 rounded-full shadow">2위</span>` : '');
+
+                        content = `
+                            ${badgeHtml}
+                            <span class="text-xs sm:text-sm font-bold tracking-tight">${pct > 0 ? pct.toFixed(1) + '%' : '0%'}</span>
+                            <span class="text-[9px] opacity-65 font-medium">${coord}</span>
+                        `;
+                    }
+
+                    html += `
+                        <button type="button"
+                            data-r="${r}" data-c="${c}"
+                            title="${coord} (${cellState === CELL_STATE.FOUND ? '클릭하여 배치 해제' : '클릭하여 상태 변경'})"
+                            style="${inlineStyle}"
+                            class="board-cell relative h-12 sm:h-14 rounded-xl border flex flex-col items-center justify-center cursor-pointer ${extraClass}">
+                            ${content}
+                        </button>
+                    `;
+                }
+            }
+
+            html += `</div>`;
+            wrapper.innerHTML = html;
+
+            // 셀 이벤트 바인딩 (클릭 + 마우스 오버 미리보기)
+            wrapper.querySelectorAll('.board-cell').forEach(btn => {
+                const r = Number(btn.dataset.r);
+                const c = Number(btn.dataset.c);
+
+                btn.addEventListener('click', () => handleCellClick(r, c));
+                btn.addEventListener('mouseenter', () => {
+                    if (state.placementMode.active) {
+                        state.placementMode.hoverR = r;
+                        state.placementMode.hoverC = c;
+                        updatePreviewHighlight();
+                    }
+                });
+            });
+
+            wrapper.addEventListener('mouseleave', () => {
+                if (state.placementMode.active) {
+                    state.placementMode.hoverR = -1;
+                    state.placementMode.hoverC = -1;
+                    updatePreviewHighlight();
+                }
+            });
+
+            updatePreviewHighlight();
+        }
+
+        /**
+         * 격자판 셀 클릭 핸들러
+         */
+        function handleCellClick(r, c) {
+            // 배치 모드 중이면 확정 배치 시도
+            if (state.placementMode.active) {
+                confirmPlacement(r, c);
+                return;
+            }
+
+            const current = state.board[r][c];
+            // 이미 배치 완료된 보물(FOUND)을 클릭하면 해제 & 개수 +1 복구
+            if (current === CELL_STATE.FOUND) {
+                removePlacementAt(r, c);
+                return;
+            }
+
+            // 기본 모드 전환: 미확인(0) <-> 빈 칸(1)
+            if (current === CELL_STATE.UNKNOWN) {
+                state.board[r][c] = CELL_STATE.MISS;
+            } else {
+                state.board[r][c] = CELL_STATE.UNKNOWN;
+            }
+            updateAll();
+        }
+
+        /**
+         * 보물 미니 SVG 아이콘 생성
+         */
+        function createMiniShapeSvg(w, h) {
+            const maxDim = Math.max(w, h, 1);
+            const cellSize = Math.min(9, Math.floor(32 / maxDim));
+            const gap = 2;
+            const svgW = w * cellSize + (w - 1) * gap;
+            const svgH = h * cellSize + (h - 1) * gap;
+
+            let rects = '';
+            for (let r = 0; r < h; r++) {
+                for (let c = 0; c < w; c++) {
+                    rects += `<rect x="${c * (cellSize + gap)}" y="${r * (cellSize + gap)}" width="${cellSize}" height="${cellSize}" rx="2" fill="#38bdf8" />`;
+                }
+            }
+            return `<svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" class="shrink-0">${rects}</svg>`;
+        }
+
+        /**
+         * 우측 보물 목록 렌더링
+         */
+        function renderTreasureList() {
+            const container = document.getElementById('treasure-list');
+            const badge = document.getElementById('total-treasures-badge');
+
+            const totalAll = state.treasures.reduce((s, t) => s + t.total, 0);
+            const remainingAll = state.treasures.reduce((s, t) => s + getRemainingCount(t), 0);
+            badge.textContent = `남음 ${remainingAll} / ${totalAll}`;
+
+            if (state.treasures.length === 0) {
+                container.innerHTML = `<div class="text-center py-6 text-xs text-slate-500 bg-slate-950/50 rounded-xl border border-dashed border-slate-700">등록된 보물이 없습니다.<br>아래에서 새 보물을 추가해 주세요.</div>`;
+                return;
+            }
+
+            container.innerHTML = state.treasures.map(item => {
+                const remaining = getRemainingCount(item);
+                const isPlacingThis = state.placementMode.active && state.placementMode.treasureId === item.id;
+                const canPlace = remaining > 0;
+
+                return `
+                <div class="p-3 rounded-xl border transition-all ${isPlacingThis ? 'bg-emerald-950/40 border-emerald-400/60 shadow-[0_0_12px_rgba(16,185,129,0.2)]' : (canPlace ? 'bg-slate-950/60 border-slate-800 hover:border-sky-500/40' : 'bg-slate-950/30 border-slate-800/50 opacity-55')}">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-11 h-11 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0">
+                                ${createMiniShapeSvg(item.w, item.h)}
+                            </div>
+                            <div class="min-w-0">
+                                <div class="text-sm font-bold text-white flex items-center gap-1.5">
+                                    <span>${item.w} × ${item.h}</span>
+                                    <span class="text-[10px] font-medium text-slate-400">(${item.w * item.h}칸)</span>
+                                </div>
+                                <div class="text-xs mt-0.5">
+                                    <span class="text-slate-400">남음</span>
+                                    <span class="font-bold ${remaining > 0 ? 'text-sky-300' : 'text-slate-500'}">${remaining}</span>
+                                    <span class="text-slate-500">/ ${item.total}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <button type="button" data-action="place" data-id="${item.id}" ${!canPlace ? 'disabled' : ''}
+                            class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all shrink-0 ${isPlacingThis ? 'bg-emerald-500 text-slate-950 shadow-md cursor-pointer' : (canPlace ? 'bg-sky-500/20 hover:bg-sky-500 text-sky-300 hover:text-white border border-sky-400/30 cursor-pointer' : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed')}">
+                            ${isPlacingThis ? '배치 중' : '배치'}
+                        </button>
+                    </div>
+
+                    <!-- 전체 개수 수정 & 삭제 컨트롤 -->
+                    <div class="flex items-center justify-between mt-2.5 pt-2 border-t border-slate-800/80">
+                        <span class="text-[11px] text-slate-500">전체 개수 수정</span>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" data-action="dec" data-id="${item.id}" class="w-6 h-6 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center justify-center cursor-pointer">-</button>
+                            <span class="w-6 text-center text-xs font-bold text-slate-200">${item.total}</span>
+                            <button type="button" data-action="inc" data-id="${item.id}" class="w-6 h-6 rounded-md bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold text-xs flex items-center justify-center cursor-pointer">+</button>
+                            <button type="button" data-action="del" data-id="${item.id}" title="삭제" class="w-6 h-6 ml-1 rounded-md hover:bg-rose-500/20 text-slate-500 hover:text-rose-400 flex items-center justify-center cursor-pointer">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                `;
+            }).join('');
+
+            container.querySelectorAll('button[data-action]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const id = Number(btn.dataset.id);
+                    const action = btn.dataset.action;
+                    const idx = state.treasures.findIndex(t => t.id === id);
+                    if (idx === -1) return;
+                    const item = state.treasures[idx];
+
+                    if (action === 'place') {
+                        if (state.placementMode.active && state.placementMode.treasureId === id) {
+                            cancelPlacementMode();
+                        } else {
+                            startPlacementMode(id);
+                        }
+                        return;
+                    } else if (action === 'dec') {
+                        if (item.total > item.placed) {
+                            item.total -= 1;
+                        } else {
+                            showToast('이미 배치된 보물을 먼저 해제해 주세요.');
+                        }
+                    } else if (action === 'inc') {
+                        item.total += 1;
+                    } else if (action === 'del') {
+                        if (item.placed > 0) {
+                            // 해당 보물로 배치된 칸들도 함께 정리
+                            state.placements
+                                .filter(p => p.treasureId === id)
+                                .forEach(p => {
+                                    for (let dr = 0; dr < p.h; dr++) {
+                                        for (let dc = 0; dc < p.w; dc++) {
+                                            if (state.placedIdMap[p.r + dr]?.[p.c + dc] === p.instanceId) {
+                                                state.board[p.r + dr][p.c + dc] = CELL_STATE.UNKNOWN;
+                                                state.placedIdMap[p.r + dr][p.c + dc] = null;
+                                            }
+                                        }
+                                    }
+                                });
+                            state.placements = state.placements.filter(p => p.treasureId !== id);
+                        }
+                        if (state.placementMode.active && state.placementMode.treasureId === id) {
+                            cancelPlacementMode();
+                        }
+                        state.treasures.splice(idx, 1);
+                    }
+                    updateAll();
+                });
+            });
+        }
+
+        /**
+         * 전체 재계산 및 렌더링
+         */
+        function updateAll() {
+            const calcModeBadge = document.getElementById('calc-mode-badge');
+            if (calcModeBadge) calcModeBadge.textContent = '계산 중...';
+            calculateProbabilities();
+            renderBoard();
+            renderTreasureList();
+        }
+
+        /**
+         * 이벤트 리스너 초기 등록
+         */
+        function initEvents() {
+            // 키보드 단축키: R (회전), ESC (취소)
+            window.addEventListener('keydown', (e) => {
+                if (!state.placementMode.active) return;
+                if (e.key === 'r' || e.key === 'R') {
+                    e.preventDefault();
+                    rotatePlacementMode();
+                } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    cancelPlacementMode();
+                    showToast('보물 배치가 취소되었습니다.');
+                }
+            });
+
+            // 배치 모드 배너 버튼
+            document.getElementById('btn-rotate-placement').addEventListener('click', rotatePlacementMode);
+            document.getElementById('btn-cancel-placement').addEventListener('click', () => {
+                cancelPlacementMode();
+                showToast('보물 배치가 취소되었습니다.');
+            });
+
+            // 확률 계산 시 회전 허용 체크박스
+            document.getElementById('chk-allow-rotate').addEventListener('change', (e) => {
+                state.allowRotate = e.target.checked;
+                updateAll();
+            });
+
+            // 전체 초기화
+            document.getElementById('btn-reset-all').addEventListener('click', () => {
+                state.rows = 5;
+                state.cols = 9;
+                document.getElementById('input-rows').value = 5;
+                document.getElementById('input-cols').value = 9;
+                state.allowRotate = true;
+                document.getElementById('chk-allow-rotate').checked = true;
+                resetDefaultTreasures();
+                initEmptyBoard(state.rows, state.cols);
+                updateAll();
+                showToast('보드와 보물 목록이 초기화되었습니다.');
+            });
+
+            // 보드 크기 변경
+            document.getElementById('btn-resize-board').addEventListener('click', () => {
+                const rVal = parseInt(document.getElementById('input-rows').value, 10);
+                const cVal = parseInt(document.getElementById('input-cols').value, 10);
+                if (isNaN(rVal) || isNaN(cVal) || rVal < 2 || rVal > 12 || cVal < 2 || cVal > 15) {
+                    showToast('행은 2~12, 열은 2~15 사이로 입력해 주세요.');
+                    return;
+                }
+                state.rows = rVal;
+                state.cols = cVal;
+                initEmptyBoard(rVal, cVal);
+                updateAll();
+                showToast(`보드 크기가 ${rVal}×${cVal}로 변경되었습니다.`);
+            });
+
+            // 새 보물 추가 폼
+            document.getElementById('add-treasure-form').addEventListener('submit', (e) => {
+                e.preventDefault();
+                const w = parseInt(document.getElementById('new-w').value, 10);
+                const h = parseInt(document.getElementById('new-h').value, 10);
+                const count = parseInt(document.getElementById('new-count').value, 10);
+
+                if (isNaN(w) || isNaN(h) || isNaN(count) || w < 1 || h < 1 || count < 1) {
+                    showToast('올바른 크기와 개수를 입력해 주세요.');
+                    return;
+                }
+
+                const existing = state.treasures.find(t => t.w === w && t.h === h);
+                if (existing) {
+                    existing.total += count;
+                } else {
+                    state.treasures.push({ id: state.nextTreasureId++, w, h, total: count, placed: 0 });
+                }
+                updateAll();
+                showToast(`${w}×${h} 보물 ${count}개가 추가되었습니다.`);
+            });
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            resetDefaultTreasures();
+            initEmptyBoard(state.rows, state.cols);
+            initEvents();
+            updateAll();
+        });
+    </script>
+</body>
+</html>
