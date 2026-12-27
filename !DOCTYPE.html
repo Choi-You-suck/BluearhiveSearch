@@ -686,9 +686,9 @@
             }
 
             // --- Phase 1: Exact Backtracking (BigInt 비트마스크) ---
-            const MAX_SOLUTIONS = 40000;
-            const MAX_NODES = 250000;
-            const TIME_LIMIT_MS = 100;
+            const MAX_SOLUTIONS = 20000;
+            const MAX_NODES = 100000;
+            const TIME_LIMIT_MS = 50;
             const startTime = performance.now();
 
             const coverCounts = new Float64Array(totalCells);
@@ -748,9 +748,9 @@
                 // --- Phase 2: Monte Carlo Simulation Fallback (BigInt 비트마스크) ---
                 const mcCounts = new Float64Array(totalCells);
                 let mcValid = 0;
-                const TARGET_VALID = 200000;
-                const MAX_ATTEMPTS = 2400000;
-                const MC_TIME_LIMIT_MS = 180;
+                const TARGET_VALID = 250000;
+                const MAX_ATTEMPTS = 3000000;
+                const MC_TIME_LIMIT_MS = 250;
                 const mcStart = performance.now();
 
                 let attempts = 0;
