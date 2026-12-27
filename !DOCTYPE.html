@@ -1217,16 +1217,9 @@
 
             // 전체 초기화
             document.getElementById('btn-reset-all').addEventListener('click', () => {
-                state.rows = 5;
-                state.cols = 9;
-                document.getElementById('input-rows').value = 5;
-                document.getElementById('input-cols').value = 9;
-                state.allowRotate = true;
-                document.getElementById('chk-allow-rotate').checked = true;
-                resetDefaultTreasures();
                 initEmptyBoard(state.rows, state.cols);
                 updateAll();
-                showToast('보드와 보물 목록이 초기화되었습니다.');
+                showToast('보물 목록은 유지되고 보드만 초기화되었습니다.');
             });
 
             // 보드 크기 변경
